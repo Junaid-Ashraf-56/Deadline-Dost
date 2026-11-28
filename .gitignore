@@ -1,0 +1,18 @@
+# Build and artifacts
+build/
+app/build/
+.gradle/
+app/android/.gradle/
+app/android/local.properties
+*.pyc
+__pycache__/
+.pytest_cache/
+.dart_tool/
+.idea/
+*.iml
+.env
+
+# Secrets
+*.pem
+*.key
+credentials*.json

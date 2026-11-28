@@ -1,0 +1,75 @@
+package com.deadlinedost.app.domain
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class WhatsAppGroup(
+    val groupKey: String,
+    val name: String,
+    val enabled: Boolean
+)
+
+data class RawMessage(
+    val id: Long,
+    val dedupeKey: String,
+    val groupKey: String,
+    val sender: String,
+    val text: String,
+    val sentAt: Long,
+    val status: String,
+    val extractionJson: String? = null
+)
+
+data class Task(
+    val id: Long,
+    val groupKey: String,
+    val type: String,
+    val course: String?,
+    val title: String,
+    val dueAt: Long,
+    val status: String,
+    val confirmed: Boolean,
+    val updatedAt: Long
+)
+
+data class TaskEvent(
+    val id: Long = 0,
+    val taskId: Long,
+    val messageId: Long,
+    val action: String,
+    val oldDueAt: Long? = null,
+    val newDueAt: Long? = null,
+    val createdAt: Long
+)
+
+data class Extraction(
+    val action: String,
+    val type: String?,
+    val course: String?,
+    val title: String?,
+    val dueDate: String?,
+    val dueTime: String?,
+    val needsConfirmation: Boolean,
+    val reasons: List<String>
+) {
+    companion object {
+        fun fromJson(json: String): Extraction {
+            val obj = JSONObject(json)
+            val reasonsArr = obj.optJSONArray("reasons") ?: JSONArray()
+            val reasons = mutableListOf<String>()
+            for (i in 0 until reasonsArr.length()) {
+                reasons.add(reasonsArr.getString(i))
+            }
+            return Extraction(
+                action = obj.getString("action"),
+                type = obj.optString("type", null),
+                course = obj.optString("course", null),
+                title = obj.optString("title", null),
+                dueDate = obj.optString("dueDate", null),
+                dueTime = obj.optString("dueTime", null),
+                needsConfirmation = obj.optBoolean("needsConfirmation", false),
+                reasons = reasons
+            )
+        }
+    }
+}
