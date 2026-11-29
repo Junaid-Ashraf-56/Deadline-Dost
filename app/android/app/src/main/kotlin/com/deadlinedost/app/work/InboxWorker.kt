@@ -224,6 +224,6 @@ class InboxWorker(
             AlarmScheduler.reschedule(applicationContext, task)
             Notifier.showQuietTaskChange(applicationContext, action, task)
         }
-        if (changedTasks.isNotEmpty()) Channels.notifyChange()
+        Channels.notifyChange()
     }
 }

@@ -1,5 +1,7 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
+
 import '../core/native_bridge.dart';
 
 class SetupScreen extends StatefulWidget {
@@ -21,7 +23,9 @@ class _SetupScreenState extends State<SetupScreen> with WidgetsBindingObserver {
   final _apiUrlController = TextEditingController();
   final _accessCodeController = TextEditingController();
   bool _saving = false;
+  bool _editingSettings = false;
   Timer? _refreshTimer;
+  Object? _statusError;
 
   @override
   void initState() {
@@ -54,8 +58,14 @@ class _SetupScreenState extends State<SetupScreen> with WidgetsBindingObserver {
   Future<void> _loadStatus() async {
     try {
       final status = await widget.bridge.getStatus();
-      if (mounted) setState(() => _status = status);
-    } catch (_) {}
+      if (!mounted) return;
+      setState(() {
+        _status = status;
+        _statusError = null;
+      });
+    } catch (error) {
+      if (mounted) setState(() => _statusError = error);
+    }
   }
 
   bool get _listenerEnabled => _status['listenerEnabled'] == true;
@@ -79,6 +89,21 @@ class _SetupScreenState extends State<SetupScreen> with WidgetsBindingObserver {
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
           ),
           const SizedBox(height: 24),
+
+          if (_statusError != null)
+            Card(
+              color: Theme.of(context).colorScheme.errorContainer,
+              child: ListTile(
+                leading: const Icon(Icons.error_outline),
+                title: const Text('Could not read setup status'),
+                subtitle: Text('$_statusError'),
+                trailing: IconButton(
+                  tooltip: 'Retry',
+                  onPressed: _loadStatus,
+                  icon: const Icon(Icons.refresh),
+                ),
+              ),
+            ),
 
           // Step 1: Notification Access
           _buildStep(
@@ -146,7 +171,6 @@ class _SetupScreenState extends State<SetupScreen> with WidgetsBindingObserver {
 
           const SizedBox(height: 16),
 
-          // Step 3: API Settings
           _buildStep(
             number: 4,
             title: 'API Settings',
@@ -154,9 +178,13 @@ class _SetupScreenState extends State<SetupScreen> with WidgetsBindingObserver {
                 ? 'Configured ✓'
                 : 'Enter your Lambda URL and access code',
             done: _settingsConfigured,
+            action: _settingsConfigured && !_editingSettings
+                ? () => setState(() => _editingSettings = true)
+                : null,
+            actionLabel: 'Edit',
           ),
 
-          if (!_settingsConfigured) ...[
+          if (!_settingsConfigured || _editingSettings) ...[
             const SizedBox(height: 8),
             Padding(
               padding: const EdgeInsets.only(left: 48),
@@ -180,16 +208,42 @@ class _SetupScreenState extends State<SetupScreen> with WidgetsBindingObserver {
                     ),
                     obscureText: true,
                   ),
+                  if (_settingsConfigured)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: Text(
+                        'Enter both values again to replace the saved settings.',
+                      ),
+                    ),
                   const SizedBox(height: 8),
-                  ElevatedButton(
-                    onPressed: _saving ? null : _saveSettings,
-                    child: _saving
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Text('Save'),
+                  Row(
+                    children: [
+                      FilledButton(
+                        onPressed: _saving ? null : _saveSettings,
+                        child: _saving
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Text('Save settings'),
+                      ),
+                      if (_settingsConfigured) ...[
+                        const SizedBox(width: 8),
+                        TextButton(
+                          onPressed: _saving
+                              ? null
+                              : () => setState(() {
+                                  _editingSettings = false;
+                                  _apiUrlController.clear();
+                                  _accessCodeController.clear();
+                                }),
+                          child: const Text('Cancel'),
+                        ),
+                      ],
+                    ],
                   ),
                 ],
               ),
@@ -252,7 +306,9 @@ class _SetupScreenState extends State<SetupScreen> with WidgetsBindingObserver {
 
           const SizedBox(height: 24),
 
-          if (_listenerEnabled && _notificationPermission && _settingsConfigured)
+          if (_listenerEnabled &&
+              _notificationPermission &&
+              _settingsConfigured)
             FilledButton.icon(
               onPressed: widget.onSetupComplete,
               icon: const Icon(Icons.check),
@@ -286,12 +342,18 @@ class _SetupScreenState extends State<SetupScreen> with WidgetsBindingObserver {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title,
-                  style: const TextStyle(
-                      fontSize: 16, fontWeight: FontWeight.w600)),
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
               const SizedBox(height: 2),
-              Text(subtitle,
-                  style: TextStyle(color: Colors.grey.shade600, fontSize: 14)),
+              Text(
+                subtitle,
+                style: TextStyle(color: Colors.grey.shade600, fontSize: 14),
+              ),
               if (action != null) ...[
                 const SizedBox(height: 8),
                 OutlinedButton(
@@ -318,12 +380,14 @@ class _SetupScreenState extends State<SetupScreen> with WidgetsBindingObserver {
     setState(() => _saving = true);
     try {
       await widget.bridge.saveSettings(apiUrl: url, accessCode: code);
-      _loadStatus();
+      _editingSettings = false;
+      _apiUrlController.clear();
+      _accessCodeController.clear();
+      await _loadStatus();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: $e')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Error: $e')));
       }
     } finally {
       if (mounted) setState(() => _saving = false);

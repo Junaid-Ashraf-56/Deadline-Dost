@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import 'core/native_bridge.dart';
 import 'screens/home_screen.dart';
 import 'screens/setup_screen.dart';
@@ -37,6 +38,7 @@ class _AppShellState extends State<AppShell> {
   final _bridge = NativeBridge();
   bool _setupDone = false;
   bool _checking = true;
+  Object? _statusError;
 
   @override
   void initState() {
@@ -48,23 +50,61 @@ class _AppShellState extends State<AppShell> {
     try {
       final status = await _bridge.getStatus();
       final listenerOk = status['listenerEnabled'] == true;
+      final notificationsOk = status['notificationPermission'] == true;
       final settingsOk = status['settingsConfigured'] == true;
+      if (!mounted) return;
       if (mounted) {
         setState(() {
-          _setupDone = listenerOk && settingsOk;
+          _setupDone = listenerOk && notificationsOk && settingsOk;
+          _statusError = null;
           _checking = false;
         });
       }
-    } catch (_) {
-      if (mounted) setState(() => _checking = false);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _statusError = error;
+          _checking = false;
+        });
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
     if (_checking) {
-      return const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+
+    if (_statusError != null) {
+      return Scaffold(
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.error_outline, size: 44),
+                const SizedBox(height: 12),
+                const Text('Could not check app setup'),
+                const SizedBox(height: 8),
+                Text('$_statusError', textAlign: TextAlign.center),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: () {
+                    setState(() {
+                      _checking = true;
+                      _statusError = null;
+                    });
+                    _checkSetup();
+                  },
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Try again'),
+                ),
+              ],
+            ),
+          ),
+        ),
       );
     }
 

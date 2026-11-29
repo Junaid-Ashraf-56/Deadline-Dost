@@ -1,6 +1,11 @@
 import 'dart:async';
+
 import 'package:flutter/services.dart';
+
 import '../models/group.dart';
+import '../models/review_item.dart';
+import '../models/task.dart';
+import '../models/task_event.dart';
 
 class NativeBridge {
   static const _method = MethodChannel('deadline_dost/core');
@@ -21,9 +26,8 @@ class NativeBridge {
     await _method.invokeMethod('openExactAlarmSettings');
   }
 
-  Future<bool> requestNotificationPermission() async {
-    final result = await _method.invokeMethod('requestNotificationPermission');
-    return result as bool;
+  Future<void> requestNotificationPermission() async {
+    await _method.invokeMethod<void>('requestNotificationPermission');
   }
 
   Future<void> saveSettings({
@@ -57,16 +61,51 @@ class NativeBridge {
     return list.map((m) => Map<String, dynamic>.from(m)).toList();
   }
 
-  Future<List<Map<String, dynamic>>> listTasks() async {
+  Future<List<Task>> listTasks() async {
     final result = await _method.invokeMethod('listTasks');
     final list = List<Map<dynamic, dynamic>>.from(result as List);
-    return list.map((m) => Map<String, dynamic>.from(m)).toList();
+    return list.map((m) => Task.fromMap(Map<String, dynamic>.from(m))).toList();
   }
 
-  Future<List<Map<String, dynamic>>> listReviews() async {
+  Future<List<TaskEvent>> getTaskHistory(int taskId) async {
+    final result = await _method.invokeMethod('getTaskHistory', {'id': taskId});
+    final list = List<Map<dynamic, dynamic>>.from(result as List);
+    return list
+        .map((m) => TaskEvent.fromMap(Map<String, dynamic>.from(m)))
+        .toList();
+  }
+
+  Future<void> confirmTask(int id, int dueAtMillis) async {
+    await _method.invokeMethod('confirmTask', {'id': id, 'dueAt': dueAtMillis});
+  }
+
+  Future<void> completeTask(int id) async {
+    await _method.invokeMethod('completeTask', {'id': id});
+  }
+
+  Future<List<ReviewItem>> listReviews() async {
     final result = await _method.invokeMethod('listReviews');
     final list = List<Map<dynamic, dynamic>>.from(result as List);
-    return list.map((m) => Map<String, dynamic>.from(m)).toList();
+    return list
+        .map((m) => ReviewItem.fromMap(Map<String, dynamic>.from(m)))
+        .toList();
+  }
+
+  Future<void> resolveReview({
+    required int messageId,
+    required String decision,
+    int? taskId,
+    int? dueAtMillis,
+    bool? confirmed,
+  }) async {
+    final arguments = <String, Object>{
+      'messageId': messageId,
+      'decision': decision,
+    };
+    if (taskId != null) arguments['taskId'] = taskId;
+    if (dueAtMillis != null) arguments['dueAtMillis'] = dueAtMillis;
+    if (confirmed != null) arguments['confirmed'] = confirmed;
+    await _method.invokeMethod('resolveReview', arguments);
   }
 
   Future<void> submitPastedMessage(String text) async {

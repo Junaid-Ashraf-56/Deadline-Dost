@@ -39,7 +39,10 @@ data class TaskEvent(
     val action: String,
     val oldDueAt: Long? = null,
     val newDueAt: Long? = null,
-    val createdAt: Long
+    val createdAt: Long,
+    val sourceText: String? = null,
+    val sourceSender: String? = null,
+    val sourceSentAt: Long? = null
 )
 
 data class Extraction(

@@ -133,6 +133,15 @@ class Repository(context: Context) {
         return messages
     }
 
+    fun getMessage(id: Long): RawMessage? {
+        db.readableDatabase.rawQuery(
+            "SELECT id, dedupe_key, group_key, sender, text, sent_at, status, extraction_json FROM messages WHERE id = ?",
+            arrayOf(id.toString())
+        ).use { cursor ->
+            return if (cursor.moveToFirst()) cursorToMessage(cursor) else null
+        }
+    }
+
     // ---- Tasks ----
 
     fun listTasks(): List<Task> {
@@ -226,7 +235,12 @@ class Repository(context: Context) {
     fun getTaskEvents(taskId: Long): List<TaskEvent> {
         val events = mutableListOf<TaskEvent>()
         db.readableDatabase.rawQuery(
-            "SELECT id, task_id, message_id, action, old_due_at, new_due_at, created_at FROM task_events WHERE task_id = ? ORDER BY created_at ASC",
+            """SELECT e.id, e.task_id, e.message_id, e.action, e.old_due_at,
+                      e.new_due_at, e.created_at, m.text, m.sender, m.sent_at
+               FROM task_events e
+               LEFT JOIN messages m ON m.id = e.message_id
+               WHERE e.task_id = ?
+               ORDER BY e.created_at ASC""",
             arrayOf(taskId.toString())
         ).use { cursor ->
             while (cursor.moveToNext()) {
@@ -238,7 +252,10 @@ class Repository(context: Context) {
                         action = cursor.getString(3),
                         oldDueAt = if (cursor.isNull(4)) null else cursor.getLong(4),
                         newDueAt = if (cursor.isNull(5)) null else cursor.getLong(5),
-                        createdAt = cursor.getLong(6)
+                        createdAt = cursor.getLong(6),
+                        sourceText = if (cursor.isNull(7)) null else cursor.getString(7),
+                        sourceSender = if (cursor.isNull(8)) null else cursor.getString(8),
+                        sourceSentAt = if (cursor.isNull(9)) null else cursor.getLong(9)
                     )
                 )
             }

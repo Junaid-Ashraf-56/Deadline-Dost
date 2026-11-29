@@ -32,12 +32,14 @@
 - [x] Provide phone tests and adb alarm list command (device tests pending)
 
 ## Step 4: Bridge and UI
-- [ ] Missing bridge methods
-- [ ] All screens
-- [ ] Flutter analyze
+- [x] Missing bridge methods
+- [x] All screens
+- [x] Flutter analyze
+- [x] Debug APK build
 
 ### CHECKPOINT C
-- [ ] Click-by-click test
+- [x] Provide click-by-click test
+- [ ] Device UI acceptance
 
 ## Step 5: Release
 - [ ] Run tests

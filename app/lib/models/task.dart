@@ -35,6 +35,20 @@ class Task {
     );
   }
 
+  Task copyWith({int? dueAt, String? status, bool? confirmed, int? updatedAt}) {
+    return Task(
+      id: id,
+      groupKey: groupKey,
+      type: type,
+      course: course,
+      title: title,
+      dueAt: dueAt ?? this.dueAt,
+      status: status ?? this.status,
+      confirmed: confirmed ?? this.confirmed,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
   bool get isActive => status == 'ACTIVE';
   bool get isCancelled => status == 'CANCELLED';
   bool get isDone => status == 'DONE';

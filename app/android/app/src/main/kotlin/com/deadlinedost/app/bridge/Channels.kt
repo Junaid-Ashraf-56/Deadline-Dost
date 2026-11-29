@@ -7,15 +7,25 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
+import com.deadlinedost.app.alarm.AlarmScheduler
+import com.deadlinedost.app.alarm.Notifier
 import com.deadlinedost.app.data.Repository
 import com.deadlinedost.app.data.Settings as AppSettings
-import com.deadlinedost.app.alarm.AlarmScheduler
+import com.deadlinedost.app.domain.Extraction
+import com.deadlinedost.app.domain.Task
+import com.deadlinedost.app.domain.TaskEvent
 import com.deadlinedost.app.work.InboxWorker
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
 object Channels {
+    private val KARACHI_ZONE = ZoneId.of("Asia/Karachi")
     private var eventSink: EventChannel.EventSink? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -93,7 +103,7 @@ object Channels {
                                 1001
                             )
                         }
-                        result.success(true)
+                        result.success(null)
                     }
                     
                     "saveSettings" -> {
@@ -170,7 +180,10 @@ object Channels {
                                 "action" to e.action,
                                 "oldDueAt" to e.oldDueAt,
                                 "newDueAt" to e.newDueAt,
-                                "createdAt" to e.createdAt
+                                "createdAt" to e.createdAt,
+                                "sourceText" to e.sourceText,
+                                "sourceSender" to e.sourceSender,
+                                "sourceSentAt" to e.sourceSentAt
                             )
                         })
                     }
@@ -181,12 +194,34 @@ object Channels {
                         val dueAt = (args["dueAt"] as Number).toLong()
                         val task = repository.getTask(taskId)
                         if (task != null) {
+                            if (task.status != "ACTIVE") {
+                                result.error("INVALID", "Only active tasks can be confirmed", null)
+                                return@setMethodCallHandler
+                            }
+                            val now = System.currentTimeMillis()
                             val updatedTask = task.copy(
                                 dueAt = dueAt,
                                 confirmed = true,
-                                updatedAt = System.currentTimeMillis()
+                                updatedAt = now
                             )
-                            repository.updateTask(updatedTask)
+                            val db = repository.getWritableDb()
+                            db.beginTransaction()
+                            try {
+                                repository.updateTask(updatedTask)
+                                repository.insertTaskEvent(
+                                    TaskEvent(
+                                        taskId = taskId,
+                                        messageId = 0,
+                                        action = "CONFIRM",
+                                        oldDueAt = task.dueAt,
+                                        newDueAt = dueAt,
+                                        createdAt = now
+                                    )
+                                )
+                                db.setTransactionSuccessful()
+                            } finally {
+                                db.endTransaction()
+                            }
                             AlarmScheduler.reschedule(activity.applicationContext, updatedTask)
                             notifyChange()
                             result.success(null)
@@ -200,11 +235,32 @@ object Channels {
                         val taskId = (args["id"] as Number).toLong()
                         val task = repository.getTask(taskId)
                         if (task != null) {
+                            if (task.status != "ACTIVE") {
+                                result.error("INVALID", "Only active tasks can be completed", null)
+                                return@setMethodCallHandler
+                            }
+                            val now = System.currentTimeMillis()
                             val updatedTask = task.copy(
                                 status = "DONE",
-                                updatedAt = System.currentTimeMillis()
+                                updatedAt = now
                             )
-                            repository.updateTask(updatedTask)
+                            val db = repository.getWritableDb()
+                            db.beginTransaction()
+                            try {
+                                repository.updateTask(updatedTask)
+                                repository.insertTaskEvent(
+                                    TaskEvent(
+                                        taskId = taskId,
+                                        messageId = 0,
+                                        action = "DONE",
+                                        oldDueAt = task.dueAt,
+                                        createdAt = now
+                                    )
+                                )
+                                db.setTransactionSuccessful()
+                            } finally {
+                                db.endTransaction()
+                            }
                             AlarmScheduler.reschedule(activity.applicationContext, updatedTask)
                             notifyChange()
                             result.success(null)
@@ -233,29 +289,18 @@ object Channels {
                         val args = call.arguments as Map<*, *>
                         val messageId = (args["messageId"] as Number).toLong()
                         val decision = args["decision"] as String
-                        val taskId = args["taskId"] as? Long
-                        
-                        // For now, just update the message status
-                        // Full implementation would handle CREATE/UPDATE decisions
-                        when (decision) {
-                            "IGNORE" -> {
-                                repository.updateMessageStatus(messageId, "IGNORED")
-                            }
-                            "CREATE" -> {
-                                // TODO: Create task from extraction JSON
-                                repository.updateMessageStatus(messageId, "DONE")
-                            }
-                            "UPDATE" -> {
-                                if (taskId != null) {
-                                    // TODO: Update task
-                                    repository.updateMessageStatus(messageId, "DONE")
-                                } else {
-                                    result.error("INVALID", "taskId required for UPDATE", null)
-                                    return@setMethodCallHandler
-                                }
-                            }
-                        }
-                        notifyChange()
+                        val taskId = (args["taskId"] as? Number)?.toLong()
+                        val dueAtMillis = (args["dueAtMillis"] as? Number)?.toLong()
+                        val confirmed = args["confirmed"] as? Boolean
+                        resolveReview(
+                            activity.applicationContext,
+                            repository,
+                            messageId,
+                            taskId,
+                            decision,
+                            dueAtMillis,
+                            confirmed
+                        )
                         result.success(null)
                     }
                     
@@ -299,6 +344,147 @@ object Channels {
                 result.error("ERROR", e.message, e.stackTraceToString())
             }
         }
+    }
+
+    private fun resolveReview(
+        context: android.content.Context,
+        repository: Repository,
+        messageId: Long,
+        taskId: Long?,
+        decision: String,
+        dueAtMillis: Long?,
+        requestedConfirmation: Boolean?
+    ) {
+        val message = repository.getMessage(messageId)
+            ?: throw IllegalArgumentException("Review message not found")
+        if (message.status != "REVIEW") {
+            throw IllegalArgumentException("Message is no longer in review")
+        }
+        val extraction = message.extractionJson?.let(Extraction::fromJson)
+            ?: throw IllegalArgumentException("Review extraction is unavailable")
+
+        if (decision == "IGNORE") {
+            val db = repository.getWritableDb()
+            db.beginTransaction()
+            try {
+                repository.updateMessageStatus(messageId, "IGNORED")
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+            notifyChange()
+            return
+        }
+
+        val db = repository.getWritableDb()
+        var changedTask: Pair<String, Task>? = null
+        db.beginTransaction()
+        try {
+            val now = System.currentTimeMillis()
+            when (decision) {
+                "CREATE" -> {
+                    val dueAt = dueAtMillis
+                        ?: extraction.dueDate?.let { createDueAt(it, extraction.dueTime) }
+                        ?: throw IllegalArgumentException("Choose a due date before creating this task")
+                    val confirmed = requestedConfirmation
+                        ?: if (dueAtMillis != null) {
+                            true
+                        } else {
+                            !extraction.needsConfirmation && extraction.dueTime != null
+                        }
+                    val type = extraction.type ?: "OTHER"
+                    val title = extraction.title?.takeIf { it.isNotBlank() }
+                        ?: listOfNotNull(extraction.course, type.lowercase()).joinToString(" ")
+                            .ifBlank { "Deadline" }
+                    val task = Task(
+                        id = 0,
+                        groupKey = message.groupKey,
+                        type = type,
+                        course = extraction.course,
+                        title = title,
+                        dueAt = dueAt,
+                        status = "ACTIVE",
+                        confirmed = confirmed,
+                        updatedAt = now
+                    )
+                    val createdTask = task.copy(id = repository.insertTask(task))
+                    repository.insertTaskEvent(
+                        TaskEvent(
+                            taskId = createdTask.id,
+                            messageId = messageId,
+                            action = "CREATE",
+                            newDueAt = dueAt,
+                            createdAt = now
+                        )
+                    )
+                    changedTask = "created" to createdTask
+                }
+
+                "UPDATE" -> {
+                    val selectedTaskId = taskId
+                        ?: throw IllegalArgumentException("Choose a task to update")
+                    val task = repository.getTask(selectedTaskId)
+                        ?: throw IllegalArgumentException("Task not found")
+                    if (task.groupKey != message.groupKey || task.status != "ACTIVE") {
+                        throw IllegalArgumentException("Choose an active task from this group")
+                    }
+                    val dueAt = dueAtMillis ?: updateDueAt(task, extraction)
+                    val confirmed = requestedConfirmation ?: when {
+                        dueAtMillis != null -> true
+                        extraction.dueTime != null -> !extraction.needsConfirmation
+                        extraction.needsConfirmation -> false
+                        else -> task.confirmed
+                    }
+                    val updatedTask = task.copy(
+                        dueAt = dueAt,
+                        confirmed = confirmed,
+                        updatedAt = now
+                    )
+                    repository.updateTask(updatedTask)
+                    repository.insertTaskEvent(
+                        TaskEvent(
+                            taskId = task.id,
+                            messageId = messageId,
+                            action = "UPDATE",
+                            oldDueAt = task.dueAt,
+                            newDueAt = dueAt,
+                            createdAt = now
+                        )
+                    )
+                    changedTask = "updated" to updatedTask
+                }
+
+                else -> throw IllegalArgumentException("Unsupported review decision")
+            }
+            repository.updateMessageStatus(messageId, "DONE")
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+
+        changedTask?.let { (action, task) ->
+            AlarmScheduler.reschedule(context, task)
+            Notifier.showQuietTaskChange(context, action, task)
+        }
+        notifyChange()
+    }
+
+    private fun createDueAt(date: String, time: String?): Long {
+        val dueDate = LocalDate.parse(date)
+        val dueTime = time?.let { LocalTime.parse(it) } ?: LocalTime.of(23, 59)
+        return ZonedDateTime.of(dueDate, dueTime, KARACHI_ZONE)
+            .toInstant()
+            .toEpochMilli()
+    }
+
+    private fun updateDueAt(task: Task, extraction: Extraction): Long {
+        if (extraction.dueDate == null && extraction.dueTime == null) {
+            throw IllegalArgumentException("Choose a new due date or time")
+        }
+        val oldDue = Instant.ofEpochMilli(task.dueAt).atZone(KARACHI_ZONE)
+        val date = extraction.dueDate?.let { LocalDate.parse(it) } ?: oldDue.toLocalDate()
+        val time = extraction.dueTime?.let { LocalTime.parse(it) } ?: oldDue.toLocalTime()
+        return ZonedDateTime.of(date, time, KARACHI_ZONE).toInstant().toEpochMilli()
     }
 
     fun notifyChange() {
