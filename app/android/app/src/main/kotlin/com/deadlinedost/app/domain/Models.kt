@@ -52,6 +52,19 @@ data class Extraction(
     val needsConfirmation: Boolean,
     val reasons: List<String>
 ) {
+    fun toJson(): String {
+        return JSONObject().apply {
+            put("action", action)
+            put("type", type)
+            put("course", course)
+            put("title", title)
+            put("dueDate", dueDate)
+            put("dueTime", dueTime)
+            put("needsConfirmation", needsConfirmation)
+            put("reasons", JSONArray(reasons))
+        }.toString()
+    }
+
     companion object {
         fun fromJson(json: String): Extraction {
             val obj = JSONObject(json)

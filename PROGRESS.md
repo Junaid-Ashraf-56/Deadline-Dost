@@ -12,11 +12,11 @@
 - [x] Commit Step 1
 
 ## Step 2: Network and Worker
-- [ ] ExtractClient.kt
-- [ ] InboxWorker.kt
-- [ ] Transaction handling
-- [ ] Worker start triggers
-- [ ] Settings UI
+- [x] ExtractClient.kt
+- [x] InboxWorker.kt
+- [x] Transaction handling
+- [x] Worker start triggers
+- [x] Settings UI
 
 ### CHECKPOINT A
 - [ ] Provide install command and phone tests

@@ -61,6 +61,7 @@ class _SetupScreenState extends State<SetupScreen> with WidgetsBindingObserver {
   bool get _listenerEnabled => _status['listenerEnabled'] == true;
   bool get _notificationPermission => _status['notificationPermission'] == true;
   bool get _settingsConfigured => _status['settingsConfigured'] == true;
+  String get _workerError => (_status['workerError'] as String? ?? '').trim();
 
   @override
   Widget build(BuildContext context) {
@@ -93,6 +94,22 @@ class _SetupScreenState extends State<SetupScreen> with WidgetsBindingObserver {
           ),
 
           const SizedBox(height: 16),
+
+          if (_workerError.isNotEmpty)
+            Card(
+              color: Colors.red.shade50,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.error_outline, color: Colors.red),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(_workerError)),
+                  ],
+                ),
+              ),
+            ),
 
           // Step 2: Notification Permission
           _buildStep(

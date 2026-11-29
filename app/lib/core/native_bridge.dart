@@ -63,6 +63,12 @@ class NativeBridge {
     return list.map((m) => Map<String, dynamic>.from(m)).toList();
   }
 
+  Future<List<Map<String, dynamic>>> listReviews() async {
+    final result = await _method.invokeMethod('listReviews');
+    final list = List<Map<dynamic, dynamic>>.from(result as List);
+    return list.map((m) => Map<String, dynamic>.from(m)).toList();
+  }
+
   Future<void> submitPastedMessage(String text) async {
     await _method.invokeMethod('submitPastedMessage', {'text': text});
   }
