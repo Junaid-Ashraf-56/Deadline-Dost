@@ -8,8 +8,8 @@
 - [x] Delete TaskReducerTest.kt
 - [x] Change TaskChange.Update to Update(taskId, newDueAt, confirmed)
 - [x] Implement reduce() following section 9 table
-- [ ] Re-read reduce() against table and verify each row
-- [ ] Commit Step 1
+- [x] Re-read reduce() against table and verify each row
+- [x] Commit Step 1
 
 ## Step 2: Network and Worker
 - [ ] ExtractClient.kt

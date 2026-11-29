@@ -87,7 +87,7 @@ object TaskReducer {
         val newDueAt = resolveDueAt(extraction)
         
         // Find matching candidates (same group, ACTIVE, within 24h window)
-        val candidates = findCandidates(extraction, activeTasks, message.sentAt)
+        val candidates = findCandidates(extraction, activeTasks, message)
         
         // Row 3: Same type, same course, same due instant -> Ignore as repeat
         // "A null course matches only a null course" for CREATE repeat rule
@@ -137,7 +137,7 @@ object TaskReducer {
         message: RawMessage,
         activeTasks: List<Task>
     ): List<TaskChange> {
-        val candidates = findCandidates(extraction, activeTasks, message.sentAt)
+        val candidates = findCandidates(extraction, activeTasks, message)
         
         // Row 7: 0 or 2+ candidates -> REVIEW
         if (candidates.size != 1) {
@@ -182,7 +182,7 @@ object TaskReducer {
         message: RawMessage,
         activeTasks: List<Task>
     ): List<TaskChange> {
-        val candidates = findCandidates(extraction, activeTasks, message.sentAt)
+        val candidates = findCandidates(extraction, activeTasks, message)
         
         // Row 9: 0 or 2+ candidates -> REVIEW
         if (candidates.size != 1) {
@@ -206,17 +206,17 @@ object TaskReducer {
     private fun findCandidates(
         extraction: Extraction,
         activeTasks: List<Task>,
-        sentAt: Long
+        message: RawMessage
     ): List<Task> {
-        val cutoffTime = sentAt - HOURS_24
+        val cutoffTime = message.sentAt - HOURS_24
         
         return activeTasks.filter { task ->
+            // Candidate tasks must belong to the source message's group
+            if (task.groupKey != message.groupKey) return@filter false
+
             // Must be ACTIVE
             if (task.status != "ACTIVE") return@filter false
-            
-            // Must be same group as the message's group (extraction doesn't have groupKey)
-            // Note: activeTasks should already be filtered by group before calling reduce
-            
+
             // Must be due no earlier than 24 hours ago
             if (task.dueAt < cutoffTime) return@filter false
             
