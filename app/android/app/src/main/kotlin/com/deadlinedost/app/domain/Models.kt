@@ -60,13 +60,19 @@ data class Extraction(
             for (i in 0 until reasonsArr.length()) {
                 reasons.add(reasonsArr.getString(i))
             }
+            
+            // Helper function to get nullable string from JSON
+            fun getNullableString(key: String): String? {
+                return if (obj.isNull(key)) null else obj.optString(key, null)
+            }
+            
             return Extraction(
                 action = obj.getString("action"),
-                type = obj.optString("type", null),
-                course = obj.optString("course", null),
-                title = obj.optString("title", null),
-                dueDate = obj.optString("dueDate", null),
-                dueTime = obj.optString("dueTime", null),
+                type = getNullableString("type"),
+                course = getNullableString("course"),
+                title = getNullableString("title"),
+                dueDate = getNullableString("dueDate"),
+                dueTime = getNullableString("dueTime"),
                 needsConfirmation = obj.optBoolean("needsConfirmation", false),
                 reasons = reasons
             )
