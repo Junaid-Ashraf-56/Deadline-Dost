@@ -16,8 +16,15 @@ object AlarmScheduler {
         1L * 60 * 60 * 1000
     )
 
-    fun reschedule(context: Context, task: Task) {
+    fun reschedule(
+        context: Context,
+        task: Task,
+        clearExistingReminderNotifications: Boolean = true
+    ) {
         cancel(context, task.id)
+        if (clearExistingReminderNotifications) {
+            Notifier.cancelTaskReminders(context, task.id)
+        }
         if (task.status != "ACTIVE") return
 
         val now = System.currentTimeMillis()

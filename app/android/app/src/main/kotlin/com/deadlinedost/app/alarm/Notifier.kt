@@ -68,6 +68,13 @@ object Notifier {
         )
     }
 
+    fun cancelTaskReminders(context: Context, taskId: Long) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        (AlarmScheduler.OFFSETS_MILLIS.indices + 9).forEach { reminderIndex ->
+            manager.cancel((taskId * 10 + reminderIndex).toInt())
+        }
+    }
+
     fun showExactAlarmWarning(context: Context) {
         notify(
             context,

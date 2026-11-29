@@ -60,6 +60,7 @@ class _SetupScreenState extends State<SetupScreen> with WidgetsBindingObserver {
 
   bool get _listenerEnabled => _status['listenerEnabled'] == true;
   bool get _notificationPermission => _status['notificationPermission'] == true;
+  bool get _exactAlarmPermission => _status['exactAlarmPermission'] == true;
   bool get _settingsConfigured => _status['settingsConfigured'] == true;
   String get _workerError => (_status['workerError'] as String? ?? '').trim();
 
@@ -130,9 +131,24 @@ class _SetupScreenState extends State<SetupScreen> with WidgetsBindingObserver {
 
           const SizedBox(height: 16),
 
-          // Step 3: API Settings
           _buildStep(
             number: 3,
+            title: 'Exact Alarm Access',
+            subtitle: _exactAlarmPermission
+                ? 'Available for precise reminders ✓'
+                : 'Not allowed; reminders may be delayed',
+            done: _exactAlarmPermission,
+            action: _exactAlarmPermission
+                ? null
+                : () => widget.bridge.openExactAlarmSettings(),
+            actionLabel: 'Open Settings',
+          ),
+
+          const SizedBox(height: 16),
+
+          // Step 3: API Settings
+          _buildStep(
+            number: 4,
             title: 'API Settings',
             subtitle: _settingsConfigured
                 ? 'Configured ✓'
@@ -191,17 +207,15 @@ class _SetupScreenState extends State<SetupScreen> with WidgetsBindingObserver {
                 onPressed: () async {
                   try {
                     await widget.bridge.scheduleTestAlarm(5);
-                    if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Test alarm scheduled')),
-                      );
-                    }
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Test alarm scheduled')),
+                    );
                   } catch (e) {
-                    if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Could not schedule alarm: $e')),
-                      );
-                    }
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Could not schedule alarm: $e')),
+                    );
                   }
                 },
                 child: const Text('Test'),
