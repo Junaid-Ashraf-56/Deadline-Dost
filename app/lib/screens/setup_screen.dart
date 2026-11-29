@@ -182,6 +182,35 @@ class _SetupScreenState extends State<SetupScreen> with WidgetsBindingObserver {
 
           const SizedBox(height: 16),
 
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.alarm),
+              title: const Text('Test alarm'),
+              subtitle: const Text('Schedule a notification in 5 seconds'),
+              trailing: FilledButton(
+                onPressed: () async {
+                  try {
+                    await widget.bridge.scheduleTestAlarm(5);
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Test alarm scheduled')),
+                      );
+                    }
+                  } catch (e) {
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('Could not schedule alarm: $e')),
+                      );
+                    }
+                  }
+                },
+                child: const Text('Test'),
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 16),
+
           // Info card about restricted settings
           Card(
             color: Colors.amber.shade50,

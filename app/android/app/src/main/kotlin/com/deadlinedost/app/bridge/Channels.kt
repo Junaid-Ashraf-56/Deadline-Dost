@@ -9,6 +9,7 @@ import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 import com.deadlinedost.app.data.Repository
 import com.deadlinedost.app.data.Settings as AppSettings
+import com.deadlinedost.app.alarm.AlarmScheduler
 import com.deadlinedost.app.work.InboxWorker
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
@@ -186,7 +187,7 @@ object Channels {
                                 updatedAt = System.currentTimeMillis()
                             )
                             repository.updateTask(updatedTask)
-                            // TODO: Reschedule alarms
+                            AlarmScheduler.reschedule(activity.applicationContext, updatedTask)
                             notifyChange()
                             result.success(null)
                         } else {
@@ -204,7 +205,7 @@ object Channels {
                                 updatedAt = System.currentTimeMillis()
                             )
                             repository.updateTask(updatedTask)
-                            // TODO: Cancel alarms
+                            AlarmScheduler.reschedule(activity.applicationContext, updatedTask)
                             notifyChange()
                             result.success(null)
                         } else {
@@ -284,7 +285,11 @@ object Channels {
                     "scheduleTestAlarm" -> {
                         val args = call.arguments as Map<*, *>
                         val seconds = (args["seconds"] as Number).toInt()
-                        // TODO: Implement test alarm scheduling
+                        if (seconds <= 0) {
+                            result.error("INVALID", "seconds must be greater than zero", null)
+                            return@setMethodCallHandler
+                        }
+                        AlarmScheduler.scheduleTestAlarm(activity.applicationContext, seconds)
                         result.success(null)
                     }
                     

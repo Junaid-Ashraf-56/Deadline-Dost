@@ -19,17 +19,17 @@
 - [x] Settings UI
 
 ### CHECKPOINT A
-- [ ] Provide install command and phone tests
+- [x] Provide install command and phone tests (device results not recorded)
 
 ## Step 3: Alarms
-- [ ] AlarmScheduler
-- [ ] AlarmReceiver
-- [ ] Notifier
-- [ ] BootReceiver
-- [ ] Manifest entries
+- [x] AlarmScheduler
+- [x] AlarmReceiver
+- [x] Notifier
+- [x] BootReceiver
+- [x] Manifest entries
 
 ### CHECKPOINT B
-- [ ] Phone tests and adb alarm list command
+- [x] Provide phone tests and adb alarm list command (device tests pending)
 
 ## Step 4: Bridge and UI
 - [ ] Missing bridge methods

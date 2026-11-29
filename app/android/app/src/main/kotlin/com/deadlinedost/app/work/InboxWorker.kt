@@ -2,6 +2,9 @@ package com.deadlinedost.app.work
 
 import android.content.Context
 import androidx.work.*
+import com.deadlinedost.app.alarm.AlarmScheduler
+import com.deadlinedost.app.alarm.Notifier
+import com.deadlinedost.app.bridge.Channels
 import com.deadlinedost.app.data.Repository
 import com.deadlinedost.app.data.Settings
 import com.deadlinedost.app.domain.Extraction
@@ -127,6 +130,7 @@ class InboxWorker(
         val db = repository.getWritableDb()
         var finalStatus = "DONE"
         val extractionJson = extraction.toJson()
+        val changedTasks = mutableListOf<Pair<String, com.deadlinedost.app.domain.Task>>()
         db.beginTransaction()
         try {
             for (change in changes) {
@@ -145,6 +149,7 @@ class InboxWorker(
                             updatedAt = now
                         )
                         val taskId = repository.insertTask(task)
+                        changedTasks.add("created" to task.copy(id = taskId))
                         repository.insertTaskEvent(TaskEvent(
                             taskId = taskId,
                             messageId = messageId,
@@ -166,6 +171,7 @@ class InboxWorker(
                                 updatedAt = now
                             )
                             repository.updateTask(updatedTask)
+                            changedTasks.add("updated" to updatedTask)
                             repository.insertTaskEvent(TaskEvent(
                                 taskId = change.taskId,
                                 messageId = messageId,
@@ -186,6 +192,7 @@ class InboxWorker(
                                 updatedAt = now
                             )
                             repository.updateTask(updatedTask)
+                            changedTasks.add("cancelled" to updatedTask)
                             repository.insertTaskEvent(TaskEvent(
                                 taskId = change.taskId,
                                 messageId = messageId,
@@ -213,5 +220,10 @@ class InboxWorker(
         } finally {
             db.endTransaction()
         }
+        changedTasks.forEach { (action, task) ->
+            AlarmScheduler.reschedule(applicationContext, task)
+            Notifier.showQuietTaskChange(applicationContext, action, task)
+        }
+        if (changedTasks.isNotEmpty()) Channels.notifyChange()
     }
 }
