@@ -2,9 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../core/karachi_time.dart';
 import '../core/native_bridge.dart';
 import '../models/task.dart';
+import '../widgets/app_components.dart';
 import 'groups_screen.dart';
 import 'paste_screen.dart';
 import 'review_screen.dart';
@@ -23,6 +23,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   List<Task> _tasks = [];
   int _reviewCount = 0;
+  String _workerError = '';
   Object? _error;
   bool _loading = true;
   StreamSubscription<void>? _subscription;
@@ -45,13 +46,19 @@ class _HomeScreenState extends State<HomeScreen> {
       final values = await Future.wait([
         widget.bridge.listTasks(),
         widget.bridge.listReviews(),
+        widget.bridge.getStatus(),
       ]);
       if (!mounted) return;
+      final tasks =
+          (values[0] as List<Task>).where((task) => task.isActive).toList()
+            ..sort((a, b) => a.dueAt.compareTo(b.dueAt));
       setState(() {
-        _tasks = (values[0] as List<Task>)
-            .where((task) => task.isActive)
-            .toList();
+        _tasks = tasks;
         _reviewCount = (values[1] as List).length;
+        _workerError =
+            ((values[2] as Map<String, dynamic>)['workerError'] as String? ??
+                    '')
+                .trim();
         _error = null;
         _loading = false;
       });
@@ -82,6 +89,14 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  Future<void> _openGroups() async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => GroupsScreen(bridge: widget.bridge)),
+    );
+    if (mounted) await _load();
+  }
+
   Future<void> _openSetup() async {
     await Navigator.push<void>(
       context,
@@ -95,33 +110,72 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) await _load();
   }
 
+  Future<void> _openReviews() async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => ReviewScreen(bridge: widget.bridge)),
+    );
+    if (mounted) await _load();
+  }
+
+  Future<void> _retryMessages() async {
+    try {
+      await widget.bridge.retryPendingMessages();
+      await _load();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("Couldn't retry right now. Please try again."),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Deadline Dost'),
-        actions: [
-          IconButton(
-            tooltip: 'Groups',
-            icon: const Icon(Icons.groups_outlined),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => GroupsScreen(bridge: widget.bridge),
+        titleSpacing: 20,
+        title: Row(
+          children: [
+            Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(11),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Image.asset(
+                'assets/branding/deadline_dost_icon.png',
+                fit: BoxFit.cover,
               ),
             ),
+            const SizedBox(width: 10),
+            const Text('Deadline Dost'),
+          ],
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'WhatsApp groups',
+            icon: const Icon(Icons.groups_outlined),
+            onPressed: _openGroups,
           ),
           IconButton(
-            tooltip: 'Setup and permissions',
-            icon: const Icon(Icons.settings_outlined),
+            tooltip: 'Settings and permissions',
+            icon: const Icon(Icons.tune_rounded),
             onPressed: _openSetup,
           ),
+          const SizedBox(width: 8),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _openPaste,
-        icon: const Icon(Icons.content_paste_go),
+        backgroundColor: colors.primary,
+        foregroundColor: colors.onPrimary,
+        elevation: 1,
+        icon: const Icon(Icons.content_paste_go_rounded),
         label: const Text('Paste message'),
       ),
       body: _loading
@@ -132,168 +186,193 @@ class _HomeScreenState extends State<HomeScreen> {
               onRefresh: _load,
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 112),
                 children: [
-                  Card(
-                    color: colors.primaryContainer,
-                    child: const Padding(
-                      padding: EdgeInsets.all(18),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Stay ahead of your deadlines',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w600,
-                            ),
+                  Text(
+                    'YOUR ACADEMIC PLANNER',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: colors.primary,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1,
+                    ),
+                  ),
+                  const SizedBox(height: 7),
+                  Text(
+                    'Your deadlines',
+                    style: Theme.of(context).textTheme.headlineSmall,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'A clear view of what’s coming up.',
+                    style: Theme.of(context).textTheme.bodyMedium
+                        ?.copyWith(color: colors.onSurfaceVariant),
+                  ),
+                  if (_workerError.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    AppInfoBanner(
+                      message: _workerError,
+                      icon: Icons.cloud_off_outlined,
+                      isError: true,
+                      actionLabel: 'Retry',
+                      onAction: _retryMessages,
+                    ),
+                  ],
+                  if (_reviewCount > 0) ...[
+                    const SizedBox(height: 20),
+                    _reviewSummary(colors),
+                  ],
+                  const SizedBox(height: 28),
+                  AppSectionHeader(
+                    title: 'Upcoming',
+                    trailing: _tasks.isEmpty
+                        ? null
+                        : Text(
+                            '${_tasks.length}',
+                            style: Theme.of(context).textTheme.labelLarge
+                                ?.copyWith(color: colors.onSurfaceVariant),
                           ),
-                          SizedBox(height: 4),
-                          Text('Reminders from your selected class groups.'),
-                        ],
-                      ),
-                    ),
                   ),
-                  const SizedBox(height: 8),
-                  if (_reviewCount > 0)
-                    Card(
-                      child: ListTile(
-                        leading: const Icon(Icons.rate_review_outlined),
-                        title: Text(
-                          '$_reviewCount item${_reviewCount == 1 ? '' : 's'} need review',
-                        ),
-                        subtitle: const Text(
-                          'Choose whether to create, update, or ignore.',
-                        ),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: _openReviews,
-                      ),
-                    ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
-                    child: Text(
-                      'Upcoming tasks',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                  ),
-                  if (_tasks.isEmpty)
-                    _emptyTasks()
-                  else
-                    ..._tasks.map(_taskCard),
                   const SizedBox(height: 12),
-                  OutlinedButton.icon(
-                    onPressed: _openReviews,
-                    icon: const Icon(Icons.inbox_outlined),
-                    label: const Text('Review queue'),
-                  ),
+                  if (_tasks.isEmpty)
+                    AppEmptyState(
+                      icon: Icons.event_available_rounded,
+                      title: 'You’re all caught up',
+                      message: 'Deadlines from your selected groups will appear here.',
+                      actionLabel: 'Paste a message',
+                      onAction: _openPaste,
+                      compact: true,
+                    )
+                  else
+                    ..._tasks.map(
+                      (task) => Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: DeadlineTaskTile(
+                          task: task,
+                          onTap: () async {
+                            await Navigator.push<void>(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => TaskDetailScreen(
+                                  bridge: widget.bridge,
+                                  task: task,
+                                ),
+                              ),
+                            );
+                            if (mounted) await _load();
+                          },
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 20),
+                  _reviewQueueTile(colors),
                 ],
               ),
             ),
     );
   }
 
-  Future<void> _openReviews() async {
-    await Navigator.push<void>(
-      context,
-      MaterialPageRoute(builder: (_) => ReviewScreen(bridge: widget.bridge)),
+  Widget _reviewSummary(ColorScheme colors) {
+    return Material(
+      color: colors.tertiaryContainer,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: _openReviews,
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              Icon(
+                Icons.rate_review_outlined,
+                color: colors.onTertiaryContainer,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  '$_reviewCount item${_reviewCount == 1 ? '' : 's'} need your review',
+                  style: Theme.of(context).textTheme.titleSmall
+                      ?.copyWith(color: colors.onTertiaryContainer),
+                ),
+              ),
+              Icon(
+                Icons.arrow_forward_rounded,
+                color: colors.onTertiaryContainer,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
-    if (mounted) await _load();
+  }
+
+  Widget _reviewQueueTile(ColorScheme colors) {
+    return Material(
+      color: colors.surface,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: _openReviews,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 56),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: Theme.of(context).dividerColor),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.inbox_outlined, color: colors.onSurfaceVariant),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Review queue',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+              ),
+              if (_reviewCount > 0)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.primary.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    '$_reviewCount',
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: colors.primary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                )
+              else
+                Text(
+                  'Nothing pending',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              const SizedBox(width: 8),
+              Icon(Icons.chevron_right, color: colors.onSurfaceVariant),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _errorView() {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.error_outline, size: 44),
-            const SizedBox(height: 12),
-            Text(
-              'Could not load your tasks',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 8),
-            Text('$_error', textAlign: TextAlign.center),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: _load,
-              icon: const Icon(Icons.refresh),
-              label: const Text('Try again'),
-            ),
-          ],
+        child: AppEmptyState(
+          icon: Icons.cloud_off_outlined,
+          title: 'Could not load your deadlines',
+          message: 'Check the app and device connection, then try again.',
+          actionLabel: 'Try again',
+          onAction: _load,
         ),
       ),
     );
-  }
-
-  Widget _emptyTasks() {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          children: [
-            Icon(
-              Icons.event_available_outlined,
-              size: 44,
-              color: Theme.of(context).colorScheme.primary,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'No upcoming tasks',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'Enable a WhatsApp group or paste a deadline message to get started.',
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _taskCard(Task task) {
-    return Card(
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-        leading: CircleAvatar(child: Icon(_iconForType(task.type))),
-        title: Text(task.title),
-        subtitle: Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: Text(
-            '${task.type}${task.course == null ? '' : ' · ${task.course}'}\n'
-            '${KarachiTime.format(task.dueAt)}'
-            '${task.confirmed ? '' : ' · Needs confirmation'}',
-          ),
-        ),
-        isThreeLine: true,
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () async {
-          await Navigator.push<void>(
-            context,
-            MaterialPageRoute(
-              builder: (_) =>
-                  TaskDetailScreen(bridge: widget.bridge, task: task),
-            ),
-          );
-          if (mounted) await _load();
-        },
-      ),
-    );
-  }
-
-  IconData _iconForType(String type) {
-    switch (type.toUpperCase()) {
-      case 'QUIZ':
-        return Icons.quiz_outlined;
-      case 'EXAM':
-        return Icons.school_outlined;
-      case 'PROJECT':
-        return Icons.work_outline;
-      default:
-        return Icons.assignment_outlined;
-    }
   }
 }

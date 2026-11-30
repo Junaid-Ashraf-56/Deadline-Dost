@@ -14,6 +14,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.deadlinedost.app.MainActivity
+import com.deadlinedost.app.R
 import com.deadlinedost.app.domain.Task
 
 object Notifier {
@@ -40,7 +41,7 @@ object Notifier {
             ALARM_CHANNEL_ID,
             notificationId,
             NotificationCompat.Builder(context, ALARM_CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(title)
                 .setContentText(task.title)
                 .setContentIntent(appPendingIntent(context))
@@ -59,7 +60,7 @@ object Notifier {
             QUIET_CHANNEL_ID,
             (task.id * 10 + 8).toInt(),
             NotificationCompat.Builder(context, QUIET_CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle("Deadline ${action.lowercase()}")
                 .setContentText(task.title)
                 .setContentIntent(appPendingIntent(context))
@@ -81,7 +82,7 @@ object Notifier {
             QUIET_CHANNEL_ID,
             EXACT_ALARM_WARNING_ID,
             NotificationCompat.Builder(context, QUIET_CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle("Exact alarms are unavailable")
                 .setContentText("Reminders may be delayed. Allow exact alarms in app settings.")
                 .setContentIntent(appPendingIntent(context))
@@ -96,7 +97,7 @@ object Notifier {
             ALARM_CHANNEL_ID,
             Int.MAX_VALUE,
             NotificationCompat.Builder(context, ALARM_CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle("Test alarm")
                 .setContentText("Deadline Dost alarm is working.")
                 .setContentIntent(appPendingIntent(context))

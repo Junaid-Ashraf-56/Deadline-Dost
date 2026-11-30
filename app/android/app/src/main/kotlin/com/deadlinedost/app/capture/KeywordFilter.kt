@@ -3,10 +3,11 @@ package com.deadlinedost.app.capture
 object KeywordFilter {
 
     private val keywords = setOf(
-        "assignment", "quiz", "exam", "paper", "viva", "lab", "project",
-        "presentation", "deadline", "due", "submit", "submission", "cancel",
-        "extend", "postpone", "shift", "delay", "kal", "aaj", "parson",
-        "tak", "jama"
+        "assignment", "quiz", "exam", "paper", "test", "midterm", "final",
+        "assessment", "homework", "coursework", "practical", "viva", "lab",
+        "project", "presentation", "deadline", "due", "submit", "submission",
+        "cancel", "extend", "postpone", "shift", "delay", "kal", "aaj",
+        "parson", "tak", "jama"
     )
 
     /**

@@ -34,17 +34,32 @@ class WaListenerService : NotificationListenerService() {
         // Only process WhatsApp packages
         if (sbn.packageName !in WA_PACKAGES) return
         
-        val notification = sbn.notification ?: return
+        val notification = sbn.notification ?: run {
+            Log.w(TAG, "WhatsApp notification skipped: missing notification payload")
+            return
+        }
         
         // Ignore group summary notifications
-        if (notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        if (notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) {
+            Log.d(TAG, "WhatsApp notification skipped: group summary")
+            return
+        }
         
         // Extract messaging style
         val style = NotificationCompat.MessagingStyle
-            .extractMessagingStyleFromNotification(notification) ?: return
+            .extractMessagingStyleFromNotification(notification) ?: run {
+                Log.d(TAG, "WhatsApp notification skipped: not a messaging-style notification")
+                return
+            }
         
-        val conversationTitle = style.conversationTitle?.toString() ?: return
-        if (conversationTitle.isBlank()) return
+        val conversationTitle = style.conversationTitle?.toString() ?: run {
+            Log.d(TAG, "WhatsApp notification skipped: no conversation title")
+            return
+        }
+        if (conversationTitle.isBlank()) {
+            Log.d(TAG, "WhatsApp notification skipped: blank conversation title")
+            return
+        }
         
         val cleanedName = MessageParser.cleanGroupName(conversationTitle)
         val groupKey = MessageParser.groupKey(cleanedName)
@@ -53,10 +68,16 @@ class WaListenerService : NotificationListenerService() {
         repository.insertGroupIfNew(groupKey, cleanedName)
         
         // If group not enabled, save no messages
-        if (!repository.isGroupEnabled(groupKey)) return
+        if (!repository.isGroupEnabled(groupKey)) {
+            Log.i(TAG, "WhatsApp notification ignored: group is not enabled")
+            return
+        }
         
         val user = style.user
-        var insertedAny = false
+        var queuedCount = 0
+        var duplicateCount = 0
+        var filteredCount = 0
+        var ownMessageCount = 0
         
         for (message in style.messages) {
             val text = message.text?.toString() ?: continue
@@ -69,17 +90,26 @@ class WaListenerService : NotificationListenerService() {
                 val personKey = person.key
                 val userKey = user.key
                 if (personKey != null && userKey != null) {
-                    if (personKey == userKey) continue
+                    if (personKey == userKey) {
+                        ownMessageCount++
+                        continue
+                    }
                 } else {
                     // When either key is missing, compare names
                     val personName = person.name?.toString() ?: ""
                     val userName = user.name?.toString() ?: ""
-                    if (personName.isNotEmpty() && personName == userName) continue
+                    if (personName.isNotEmpty() && personName == userName) {
+                        ownMessageCount++
+                        continue
+                    }
                 }
             }
             
             // Apply keyword filter
-            if (!KeywordFilter.matches(text)) continue
+            if (!KeywordFilter.matches(text)) {
+                filteredCount++
+                continue
+            }
             
             val sender = person?.name?.toString()
                 ?: person?.key?.toString()
@@ -91,13 +121,20 @@ class WaListenerService : NotificationListenerService() {
             
             val inserted = repository.insertMessage(dedupeKey, groupKey, sender, text, timestamp)
             if (inserted) {
-                Log.d(TAG, "Captured message from $groupKey")
-                insertedAny = true
+                queuedCount++
+            } else {
+                duplicateCount++
             }
         }
+
+        Log.i(
+            TAG,
+            "WhatsApp notification processed: queued=$queuedCount, duplicates=$duplicateCount, " +
+                "keywordFiltered=$filteredCount, ownMessages=$ownMessageCount"
+        )
         
         // Start the worker to process new messages
-        if (insertedAny) {
+        if (queuedCount > 0) {
             InboxWorker.enqueue(applicationContext)
             Channels.notifyChange()
         }

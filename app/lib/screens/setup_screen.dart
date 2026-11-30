@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../core/native_bridge.dart';
+import '../widgets/app_components.dart';
 
 class SetupScreen extends StatefulWidget {
   final NativeBridge bridge;
@@ -20,10 +21,6 @@ class SetupScreen extends StatefulWidget {
 
 class _SetupScreenState extends State<SetupScreen> with WidgetsBindingObserver {
   Map<String, dynamic> _status = {};
-  final _apiUrlController = TextEditingController();
-  final _accessCodeController = TextEditingController();
-  bool _saving = false;
-  bool _editingSettings = false;
   Timer? _refreshTimer;
   Object? _statusError;
 
@@ -43,8 +40,6 @@ class _SetupScreenState extends State<SetupScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _refreshTimer?.cancel();
-    _apiUrlController.dispose();
-    _accessCodeController.dispose();
     super.dispose();
   }
 
@@ -71,38 +66,27 @@ class _SetupScreenState extends State<SetupScreen> with WidgetsBindingObserver {
   bool get _listenerEnabled => _status['listenerEnabled'] == true;
   bool get _notificationPermission => _status['notificationPermission'] == true;
   bool get _exactAlarmPermission => _status['exactAlarmPermission'] == true;
-  bool get _settingsConfigured => _status['settingsConfigured'] == true;
+  bool get _apiConfigured => _status['apiConfigured'] == true;
   String get _workerError => (_status['workerError'] as String? ?? '').trim();
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Deadline Dost Setup'),
-        centerTitle: true,
-      ),
+      appBar: AppBar(title: const Text('Deadline Dost Setup')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const Text(
-            'Complete these steps to get started:',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
+          const AppSectionHeader(
+            title: 'Get started',
+            subtitle: 'A few permissions help Deadline Dost work reliably.',
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 20),
 
           if (_statusError != null)
-            Card(
-              color: Theme.of(context).colorScheme.errorContainer,
-              child: ListTile(
-                leading: const Icon(Icons.error_outline),
-                title: const Text('Could not read setup status'),
-                subtitle: Text('$_statusError'),
-                trailing: IconButton(
-                  tooltip: 'Retry',
-                  onPressed: _loadStatus,
-                  icon: const Icon(Icons.refresh),
-                ),
-              ),
+            AppInfoBanner(
+              message: 'Could not read setup status: $_statusError',
+              icon: Icons.error_outline,
+              isError: true,
             ),
 
           // Step 1: Notification Access
@@ -122,19 +106,12 @@ class _SetupScreenState extends State<SetupScreen> with WidgetsBindingObserver {
           const SizedBox(height: 16),
 
           if (_workerError.isNotEmpty)
-            Card(
-              color: Colors.red.shade50,
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Icon(Icons.error_outline, color: Colors.red),
-                    const SizedBox(width: 8),
-                    Expanded(child: Text(_workerError)),
-                  ],
-                ),
-              ),
+            AppInfoBanner(
+              message: _workerError,
+              icon: Icons.error_outline,
+              isError: true,
+              actionLabel: 'Retry',
+              onAction: _retryMessages,
             ),
 
           // Step 2: Notification Permission
@@ -173,82 +150,12 @@ class _SetupScreenState extends State<SetupScreen> with WidgetsBindingObserver {
 
           _buildStep(
             number: 4,
-            title: 'API Settings',
-            subtitle: _settingsConfigured
-                ? 'Configured ✓'
-                : 'Enter your Lambda URL and access code',
-            done: _settingsConfigured,
-            action: _settingsConfigured && !_editingSettings
-                ? () => setState(() => _editingSettings = true)
-                : null,
-            actionLabel: 'Edit',
+            title: 'Message extraction',
+            subtitle: _apiConfigured
+                ? 'Ready to process messages automatically'
+                : 'The extraction service is not configured in this app build',
+            done: _apiConfigured,
           ),
-
-          if (!_settingsConfigured || _editingSettings) ...[
-            const SizedBox(height: 8),
-            Padding(
-              padding: const EdgeInsets.only(left: 48),
-              child: Column(
-                children: [
-                  TextField(
-                    controller: _apiUrlController,
-                    decoration: const InputDecoration(
-                      labelText: 'API URL',
-                      hintText: 'https://...lambda-url...',
-                      border: OutlineInputBorder(),
-                    ),
-                    keyboardType: TextInputType.url,
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: _accessCodeController,
-                    decoration: const InputDecoration(
-                      labelText: 'Access Code',
-                      border: OutlineInputBorder(),
-                    ),
-                    obscureText: true,
-                  ),
-                  if (_settingsConfigured)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 8),
-                      child: Text(
-                        'Enter both values again to replace the saved settings.',
-                      ),
-                    ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      FilledButton(
-                        onPressed: _saving ? null : _saveSettings,
-                        child: _saving
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Text('Save settings'),
-                      ),
-                      if (_settingsConfigured) ...[
-                        const SizedBox(width: 8),
-                        TextButton(
-                          onPressed: _saving
-                              ? null
-                              : () => setState(() {
-                                  _editingSettings = false;
-                                  _apiUrlController.clear();
-                                  _accessCodeController.clear();
-                                }),
-                          child: const Text('Cancel'),
-                        ),
-                      ],
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
 
           const SizedBox(height: 16),
 
@@ -280,35 +187,16 @@ class _SetupScreenState extends State<SetupScreen> with WidgetsBindingObserver {
           const SizedBox(height: 16),
 
           // Info card about restricted settings
-          Card(
-            color: Colors.amber.shade50,
-            child: const Padding(
-              padding: EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '⚠️ Restricted Settings (Android 13+)',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  SizedBox(height: 4),
-                  Text(
-                    'If notification access toggle is greyed out:\n'
-                    '1. Long-press the app icon → App info\n'
-                    '2. Tap ⋮ menu → Allow restricted settings\n'
-                    '3. Return here and try again',
-                    style: TextStyle(fontSize: 13),
-                  ),
-                ],
-              ),
-            ),
+          const AppInfoBanner(
+            icon: Icons.warning_amber_rounded,
+            message: 'Restricted Settings (Android 13+): if notification access is greyed out, open App info from the app icon menu, allow restricted settings, then return here.',
           ),
 
           const SizedBox(height: 24),
 
           if (_listenerEnabled &&
               _notificationPermission &&
-              _settingsConfigured)
+              _apiConfigured)
             FilledButton.icon(
               onPressed: widget.onSetupComplete,
               icon: const Icon(Icons.check),
@@ -327,15 +215,19 @@ class _SetupScreenState extends State<SetupScreen> with WidgetsBindingObserver {
     VoidCallback? action,
     String? actionLabel,
   }) {
+    final colors = Theme.of(context).colorScheme;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         CircleAvatar(
           radius: 16,
-          backgroundColor: done ? Colors.green : Colors.grey.shade300,
+          backgroundColor: done ? colors.tertiary : colors.surfaceContainerHigh,
           child: done
-              ? const Icon(Icons.check, size: 18, color: Colors.white)
-              : Text('$number', style: const TextStyle(color: Colors.black87)),
+              ? Icon(Icons.check, size: 18, color: colors.onTertiary)
+              : Text(
+                  '$number',
+                  style: TextStyle(color: colors.onSurfaceVariant),
+                ),
         ),
         const SizedBox(width: 16),
         Expanded(
@@ -350,10 +242,7 @@ class _SetupScreenState extends State<SetupScreen> with WidgetsBindingObserver {
                 ),
               ),
               const SizedBox(height: 2),
-              Text(
-                subtitle,
-                style: TextStyle(color: Colors.grey.shade600, fontSize: 14),
-              ),
+              Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
               if (action != null) ...[
                 const SizedBox(height: 8),
                 OutlinedButton(
@@ -368,29 +257,18 @@ class _SetupScreenState extends State<SetupScreen> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _saveSettings() async {
-    final url = _apiUrlController.text.trim();
-    final code = _accessCodeController.text.trim();
-    if (url.isEmpty || code.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please fill in both fields')),
-      );
-      return;
-    }
-    setState(() => _saving = true);
+  Future<void> _retryMessages() async {
     try {
-      await widget.bridge.saveSettings(apiUrl: url, accessCode: code);
-      _editingSettings = false;
-      _apiUrlController.clear();
-      _accessCodeController.clear();
+      await widget.bridge.retryPendingMessages();
       await _loadStatus();
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Error: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text("Couldn't retry right now. Please try again."),
+          ),
+        );
       }
-    } finally {
-      if (mounted) setState(() => _saving = false);
     }
   }
 }

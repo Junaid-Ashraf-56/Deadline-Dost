@@ -23,6 +23,16 @@ class KeywordFilterTest {
     }
 
     @Test
+    fun `matches test announced with weekday only`() {
+        assertTrue(KeywordFilter.matches("Data Structures test Monday"))
+    }
+
+    @Test
+    fun `matches assessment announced with tomorrow only`() {
+        assertTrue(KeywordFilter.matches("Biology assessment tomorrow"))
+    }
+
+    @Test
     fun `matches deadline keyword`() {
         assertTrue(KeywordFilter.matches("Deadline is extended"))
     }

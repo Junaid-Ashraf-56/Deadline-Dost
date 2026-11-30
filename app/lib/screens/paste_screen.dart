@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/native_bridge.dart';
+import '../widgets/app_components.dart';
 
 class PasteScreen extends StatefulWidget {
   final NativeBridge bridge;
@@ -58,9 +59,13 @@ class _PasteScreenState extends State<PasteScreen> {
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          const Text(
-            'Paste a deadline-related class message. It will be processed '
-            'as a Manual-group message.',
+          const AppSectionHeader(
+            title: 'Add a class message',
+            subtitle: 'We’ll look for a task and its date.',
+          ),
+          const SizedBox(height: 20),
+          const AppInfoBanner(
+            message: 'Messages are processed privately. You can review unclear deadlines before saving.',
           ),
           const SizedBox(height: 16),
           TextField(
@@ -73,27 +78,30 @@ class _PasteScreenState extends State<PasteScreen> {
               labelText: 'Message text',
               hintText: 'For example: DB assignment due tomorrow at 5 pm',
               alignLabelWithHint: true,
-              border: OutlineInputBorder(),
             ),
           ),
           if (_error != null) ...[
             const SizedBox(height: 8),
-            Text(
-              _error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            AppInfoBanner(
+              message: _error!,
+              icon: Icons.error_outline,
+              isError: true,
             ),
           ],
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: _submitting ? null : _submit,
-            icon: _submitting
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.send),
-            label: Text(_submitting ? 'Submitting…' : 'Submit message'),
+          const SizedBox(height: 20),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: _submitting ? null : _submit,
+              icon: _submitting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.send_rounded),
+              label: Text(_submitting ? 'Submitting…' : 'Process message'),
+            ),
           ),
         ],
       ),

@@ -30,14 +30,14 @@ class NativeBridge {
     await _method.invokeMethod<void>('requestNotificationPermission');
   }
 
-  Future<void> saveSettings({
-    required String apiUrl,
-    required String accessCode,
-  }) async {
-    await _method.invokeMethod('saveSettings', {
-      'apiUrl': apiUrl,
-      'accessCode': accessCode,
+  Future<void> configureApiBaseUrl(String baseUrl) async {
+    await _method.invokeMethod<bool>('configureApiBaseUrl', {
+      'baseUrl': baseUrl,
     });
+  }
+
+  Future<void> retryPendingMessages() async {
+    await _method.invokeMethod<void>('retryPendingMessages');
   }
 
   Future<List<WhatsAppGroup>> listGroups() async {
@@ -96,6 +96,7 @@ class NativeBridge {
     required String decision,
     int? taskId,
     int? dueAtMillis,
+    List<int?>? dueAtMillisList,
     bool? confirmed,
   }) async {
     final arguments = <String, Object>{
@@ -104,6 +105,9 @@ class NativeBridge {
     };
     if (taskId != null) arguments['taskId'] = taskId;
     if (dueAtMillis != null) arguments['dueAtMillis'] = dueAtMillis;
+    if (dueAtMillisList != null) {
+      arguments['dueAtMillisList'] = dueAtMillisList;
+    }
     if (confirmed != null) arguments['confirmed'] = confirmed;
     await _method.invokeMethod('resolveReview', arguments);
   }

@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
+import 'core/api_config.dart';
 import 'core/native_bridge.dart';
 import 'screens/home_screen.dart';
 import 'screens/setup_screen.dart';
+import 'theme/app_theme.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -17,11 +19,9 @@ class DeadlineDostApp extends StatelessWidget {
     return MaterialApp(
       title: 'Deadline Dost',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorSchemeSeed: Colors.indigo,
-        useMaterial3: true,
-        brightness: Brightness.light,
-      ),
+      theme: AppTheme.light,
+      darkTheme: AppTheme.dark,
+      themeMode: ThemeMode.system,
       home: const AppShell(),
     );
   }
@@ -48,14 +48,15 @@ class _AppShellState extends State<AppShell> {
 
   Future<void> _checkSetup() async {
     try {
+      await _bridge.configureApiBaseUrl(ApiConfig.baseUrl);
       final status = await _bridge.getStatus();
       final listenerOk = status['listenerEnabled'] == true;
       final notificationsOk = status['notificationPermission'] == true;
-      final settingsOk = status['settingsConfigured'] == true;
+      final apiConfigured = status['apiConfigured'] == true;
       if (!mounted) return;
       if (mounted) {
         setState(() {
-          _setupDone = listenerOk && notificationsOk && settingsOk;
+          _setupDone = listenerOk && notificationsOk && apiConfigured;
           _statusError = null;
           _checking = false;
         });

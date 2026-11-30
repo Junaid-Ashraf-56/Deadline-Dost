@@ -7,6 +7,7 @@ import '../core/karachi_time.dart';
 import '../core/native_bridge.dart';
 import '../models/review_item.dart';
 import '../models/task.dart';
+import '../widgets/app_components.dart';
 
 class ReviewScreen extends StatefulWidget {
   final NativeBridge bridge;
@@ -73,6 +74,40 @@ class _ReviewScreenState extends State<ReviewScreen> {
     }
   }
 
+  List<Map<String, dynamic>> _taskExtractions(
+    Map<String, dynamic>? extraction,
+  ) {
+    final rawTasks = extraction?['tasks'];
+    if (rawTasks is List) {
+      final tasks = rawTasks
+          .whereType<Map>()
+          .map((task) => Map<String, dynamic>.from(task))
+          .toList();
+      if (tasks.isNotEmpty) return tasks;
+    }
+    return extraction == null ? [] : [extraction];
+  }
+
+  int? _suggestedDueAt(Map<String, dynamic> extraction) {
+    final dateText = extraction['dueDate'] as String?;
+    if (dateText == null) return null;
+    try {
+      final dateParts = dateText.split('-').map(int.parse).toList();
+      final timeParts = (extraction['dueTime'] as String? ?? '23:59')
+          .split(':')
+          .map(int.parse)
+          .toList();
+      return KarachiTime.toEpochMillis(
+        DateTime(dateParts[0], dateParts[1], dateParts[2]),
+        TimeOfDay(hour: timeParts[0], minute: timeParts[1]),
+      );
+    } on FormatException {
+      return null;
+    } on RangeError {
+      return null;
+    }
+  }
+
   Future<int?> _chooseDueAt({int? initialDueAt}) async {
     final initial = initialDueAt == null
         ? DateTime.now().add(const Duration(days: 1))
@@ -103,17 +138,28 @@ class _ReviewScreenState extends State<ReviewScreen> {
       );
       return;
     }
-    int? dueAt;
-    final dueDate = extraction['dueDate'] as String?;
-    if (dueDate == null) {
-      dueAt = await _chooseDueAt();
-      if (dueAt == null || !mounted) return;
+    final tasks = _taskExtractions(extraction)
+        .where((task) => task['action'] == 'CREATE')
+        .toList();
+    if (tasks.isEmpty) tasks.add(extraction);
+    final dueAtMillisList = <int?>[];
+    for (final task in tasks) {
+      final needsConfirmation = task['needsConfirmation'] == true;
+      final needsDate = task['dueDate'] == null;
+      if (needsConfirmation || needsDate) {
+        final dueAt = await _chooseDueAt(
+          initialDueAt: _suggestedDueAt(task),
+        );
+        if (dueAt == null || !mounted) return;
+        dueAtMillisList.add(dueAt);
+      } else {
+        dueAtMillisList.add(null);
+      }
     }
     await _resolve(
       item,
       decision: 'CREATE',
-      dueAtMillis: dueAt,
-      confirmed: dueAt == null ? null : true,
+      dueAtMillisList: dueAtMillisList,
     );
   }
 
@@ -176,6 +222,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
     required String decision,
     int? taskId,
     int? dueAtMillis,
+    List<int?>? dueAtMillisList,
     bool? confirmed,
   }) async {
     setState(() => _busyId = item.id);
@@ -185,6 +232,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
         decision: decision,
         taskId: taskId,
         dueAtMillis: dueAtMillis,
+        dueAtMillisList: dueAtMillisList,
         confirmed: confirmed,
       );
       await _load();
@@ -249,11 +297,15 @@ class _ReviewScreenState extends State<ReviewScreen> {
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(20, 72, 20, 24),
         children: const [
-          SizedBox(height: 140),
-          Icon(Icons.task_alt, size: 52),
-          SizedBox(height: 12),
-          Center(child: Text('Nothing needs review')),
+          AppEmptyState(
+            icon: Icons.task_alt_rounded,
+            title: 'Nothing needs review',
+            message: 'New messages that need a decision will show up here.',
+            compact: true,
+          ),
         ],
       ),
     );
@@ -261,32 +313,54 @@ class _ReviewScreenState extends State<ReviewScreen> {
 
   Widget _reviewCard(ReviewItem item) {
     final extraction = _extraction(item);
+    final tasks = _taskExtractions(extraction);
     final dueDate = extraction?['dueDate'] as String?;
     final dueTime = extraction?['dueTime'] as String?;
     final type = extraction?['type'] as String?;
     final course = extraction?['course'] as String?;
     final isBusy = _busyId == item.id;
+    final taskSummary = tasks.map((task) {
+      final title = task['title'] as String? ??
+          [task['type'], task['course']].whereType<String>().join(' ');
+      final date = task['dueDate'] as String? ?? 'date unclear';
+      final time = task['dueTime'] as String?;
+      return '$title — $date${time == null ? '' : ' at $time'}';
+    }).join('\n');
 
     return Card(
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(bottom: 10),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                const Icon(Icons.help_outline),
-                const SizedBox(width: 8),
+                Icon(
+                  Icons.help_outline_rounded,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    [type, course].whereType<String>().join(' · ').isEmpty
+                    tasks.length > 1
+                        ? '${tasks.length} deadlines to review'
+                        : [type, course].whereType<String>().join(' · ').isEmpty
                         ? 'Unclear deadline'
                         : [type, course].whereType<String>().join(' · '),
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                 ),
-                Text(item.groupKey),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    item.groupKey,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelSmall,
+                    textAlign: TextAlign.end,
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 10),
@@ -307,9 +381,13 @@ class _ReviewScreenState extends State<ReviewScreen> {
             else
               Padding(
                 padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  'Detected: ${dueDate ?? 'date unclear'}'
-                  '${dueTime == null ? '' : ' at $dueTime'}',
+                child: AppInfoBanner(
+                  message:
+                      tasks.length > 1
+                          ? 'Detected tasks:\n$taskSummary'
+                          : 'Detected: ${dueDate ?? 'date unclear'}'
+                                '${dueTime == null ? '' : ' at $dueTime'}',
+                  icon: Icons.event_outlined,
                 ),
               ),
             const SizedBox(height: 12),
@@ -321,14 +399,15 @@ class _ReviewScreenState extends State<ReviewScreen> {
                   onPressed: isBusy || extraction == null
                       ? null
                       : () => _create(item),
-                  child: const Text('Create task'),
+                  child: Text(tasks.length > 1 ? 'Create tasks' : 'Create task'),
                 ),
-                OutlinedButton(
-                  onPressed: isBusy || extraction == null
-                      ? null
-                      : () => _update(item),
-                  child: const Text('Update task'),
-                ),
+                if (tasks.length <= 1)
+                  OutlinedButton(
+                    onPressed: isBusy || extraction == null
+                        ? null
+                        : () => _update(item),
+                    child: const Text('Update task'),
+                  ),
                 TextButton(
                   onPressed: isBusy ? null : () => _ignore(item),
                   child: const Text('Ignore'),

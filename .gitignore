@@ -8,6 +8,7 @@ app/android/local.properties
 __pycache__/
 .pytest_cache/
 .dart_tool/
+.venv/
 .idea/
 *.iml
 .env

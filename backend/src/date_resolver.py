@@ -4,9 +4,9 @@ import calendar
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 try:
-    from .models import ToolInput, DateKind, AmPm, ExtractionResponse
+    from .models import ToolInput, DateKind, AmPm, ExtractionItem
 except ImportError:
-    from models import ToolInput, DateKind, AmPm, ExtractionResponse
+    from models import ToolInput, DateKind, AmPm, ExtractionItem
 
 TZ = ZoneInfo("Asia/Karachi")
 
@@ -16,7 +16,7 @@ WEEKDAY_MAP = {
 }
 
 
-def resolve(tool_input: ToolInput, sent_at_iso: str) -> ExtractionResponse:
+def resolve(tool_input: ToolInput, sent_at_iso: datetime | str) -> ExtractionItem:
     """Resolve dates from tool_input relative to sent_at.
 
     Args:
@@ -26,7 +26,11 @@ def resolve(tool_input: ToolInput, sent_at_iso: str) -> ExtractionResponse:
     Returns:
         ExtractionResponse with resolved dates.
     """
-    sent_at = datetime.fromisoformat(sent_at_iso).astimezone(TZ)
+    sent_at = (
+        datetime.fromisoformat(sent_at_iso)
+        if isinstance(sent_at_iso, str)
+        else sent_at_iso
+    ).astimezone(TZ)
     reasons: list[str] = []
     needs_confirmation = False
     due_date: str | None = None
@@ -102,6 +106,9 @@ def resolve(tool_input: ToolInput, sent_at_iso: str) -> ExtractionResponse:
                     reasons.append("INVALID_DATE")
     elif dk == DateKind.NONE:
         due_date = None
+        if tool_input.action.value == "CREATE":
+            needs_confirmation = True
+            reasons.append("MISSING_DATE")
 
     # Resolve time
     hour = tool_input.hour
@@ -149,7 +156,7 @@ def resolve(tool_input: ToolInput, sent_at_iso: str) -> ExtractionResponse:
             if "PAST_DATETIME" not in reasons:
                 reasons.append("PAST_DATETIME")
 
-    return ExtractionResponse(
+    return ExtractionItem(
         action=tool_input.action.value,
         type=tool_input.type.value if tool_input.type else None,
         course=tool_input.course,

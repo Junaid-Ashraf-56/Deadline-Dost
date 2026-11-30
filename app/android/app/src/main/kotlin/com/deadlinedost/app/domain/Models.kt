@@ -53,7 +53,8 @@ data class Extraction(
     val dueDate: String?,
     val dueTime: String?,
     val needsConfirmation: Boolean,
-    val reasons: List<String>
+    val reasons: List<String>,
+    val tasks: List<Extraction> = emptyList()
 ) {
     fun toJson(): String {
         return JSONObject().apply {
@@ -65,6 +66,9 @@ data class Extraction(
             put("dueTime", dueTime)
             put("needsConfirmation", needsConfirmation)
             put("reasons", JSONArray(reasons))
+            put("tasks", JSONArray().apply {
+                tasks.forEach { put(JSONObject(it.toJson())) }
+            })
         }.toString()
     }
 
@@ -79,9 +83,15 @@ data class Extraction(
             
             // Helper function to get nullable string from JSON
             fun getNullableString(key: String): String? {
-                return if (obj.isNull(key)) null else obj.optString(key, null)
+                return if (obj.isNull(key)) null else obj.optString(key)
             }
             
+            val tasksArray = obj.optJSONArray("tasks") ?: JSONArray()
+            val tasks = mutableListOf<Extraction>()
+            for (i in 0 until tasksArray.length()) {
+                tasks.add(fromJson(tasksArray.getJSONObject(i).toString()))
+            }
+
             return Extraction(
                 action = obj.getString("action"),
                 type = getNullableString("type"),
@@ -90,7 +100,8 @@ data class Extraction(
                 dueDate = getNullableString("dueDate"),
                 dueTime = getNullableString("dueTime"),
                 needsConfirmation = obj.optBoolean("needsConfirmation", false),
-                reasons = reasons
+                reasons = reasons,
+                tasks = tasks
             )
         }
     }

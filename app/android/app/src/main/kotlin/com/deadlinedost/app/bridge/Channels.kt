@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import com.deadlinedost.app.alarm.AlarmScheduler
 import com.deadlinedost.app.alarm.Notifier
@@ -25,6 +26,7 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 object Channels {
+    private const val TAG = "ManualPaste"
     private val KARACHI_ZONE = ZoneId.of("Asia/Karachi")
     private var eventSink: EventChannel.EventSink? = null
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -60,7 +62,7 @@ object Channels {
                             true
                         }
                         
-                        val settingsConfigured = settings.apiUrl != null && settings.accessCode != null
+                        val apiConfigured = !settings.apiBaseUrl.isNullOrBlank()
                         
                         // Check exact alarm permission
                         val exactAlarm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -74,7 +76,7 @@ object Channels {
                         result.success(mapOf(
                             "listenerEnabled" to listenerEnabled,
                             "notificationPermission" to notificationPermission,
-                            "settingsConfigured" to settingsConfigured,
+                            "apiConfigured" to apiConfigured,
                             "exactAlarmPermission" to exactAlarm,
                             "workerError" to (settings.workerError ?: "")
                         ))
@@ -106,13 +108,37 @@ object Channels {
                         result.success(null)
                     }
                     
-                    "saveSettings" -> {
+                    "configureApiBaseUrl" -> {
                         val args = call.arguments as Map<*, *>
-                        settings.apiUrl = args["apiUrl"] as? String
-                        settings.accessCode = args["accessCode"] as? String
-                        settings.workerError = null
-                        // Start worker after settings are saved
-                        InboxWorker.enqueue(activity.applicationContext)
+                        val baseUrl = (args["baseUrl"] as? String)?.trim()?.trimEnd('/')
+                        if (!baseUrl.isNullOrEmpty()) {
+                            val parsed = java.net.URI(baseUrl)
+                            require(
+                                parsed.scheme in setOf("http", "https") &&
+                                    !parsed.host.isNullOrBlank() &&
+                                    parsed.rawQuery == null &&
+                                    parsed.rawFragment == null
+                            ) { "Invalid backend configuration" }
+                        }
+                        val normalizedBaseUrl = baseUrl?.takeIf { it.isNotEmpty() }
+                        val changed = settings.apiBaseUrl != normalizedBaseUrl
+                        settings.apiBaseUrl = normalizedBaseUrl
+                        settings.clearLegacyApiSettings()
+                        if (changed) settings.workerError = null
+                        if (normalizedBaseUrl != null) {
+                            InboxWorker.enqueue(
+                                activity.applicationContext,
+                                replaceExisting = changed
+                            )
+                        }
+                        result.success(normalizedBaseUrl != null)
+                    }
+
+                    "retryPendingMessages" -> {
+                        InboxWorker.enqueue(
+                            activity.applicationContext,
+                            replaceExisting = true
+                        )
                         result.success(null)
                     }
                     
@@ -291,6 +317,8 @@ object Channels {
                         val decision = args["decision"] as String
                         val taskId = (args["taskId"] as? Number)?.toLong()
                         val dueAtMillis = (args["dueAtMillis"] as? Number)?.toLong()
+                        val dueAtMillisList = (args["dueAtMillisList"] as? List<*>)
+                            ?.map { (it as? Number)?.toLong() }
                         val confirmed = args["confirmed"] as? Boolean
                         resolveReview(
                             activity.applicationContext,
@@ -299,6 +327,7 @@ object Channels {
                             taskId,
                             decision,
                             dueAtMillis,
+                            dueAtMillisList,
                             confirmed
                         )
                         result.success(null)
@@ -308,6 +337,7 @@ object Channels {
                         val args = call.arguments as Map<*, *>
                         val text = args["text"] as String
                         if (text.isBlank()) {
+                            Log.w(TAG, "Manual paste rejected: empty text")
                             result.error("INVALID", "Text is empty", null)
                             return@setMethodCallHandler
                         }
@@ -318,10 +348,19 @@ object Channels {
                             "manual", "user", timestamp, normalisedText
                         )
                         
-                        repository.insertMessage(dedupeKey, "manual", "user", text, timestamp)
+                        val inserted = repository.insertMessage(
+                            dedupeKey, "manual", "user", text, timestamp
+                        )
+                        if (!inserted) {
+                            Log.e(TAG, "Manual paste could not be queued")
+                            result.error("QUEUE_FAILED", "Message could not be queued", null)
+                            return@setMethodCallHandler
+                        }
+                        Log.i(TAG, "Manual paste queued: characters=${text.length}")
                         
                         // Start the worker to process the pasted message
                         InboxWorker.enqueue(activity.applicationContext)
+                        Log.i(TAG, "Manual paste sent to background worker")
                         
                         notifyChange()
                         result.success(null)
@@ -353,6 +392,7 @@ object Channels {
         taskId: Long?,
         decision: String,
         dueAtMillis: Long?,
+        dueAtMillisList: List<Long?>?,
         requestedConfirmation: Boolean?
     ) {
         val message = repository.getMessage(messageId)
@@ -377,47 +417,59 @@ object Channels {
         }
 
         val db = repository.getWritableDb()
-        var changedTask: Pair<String, Task>? = null
+        val changedTasks = mutableListOf<Pair<String, Task>>()
         db.beginTransaction()
         try {
             val now = System.currentTimeMillis()
             when (decision) {
                 "CREATE" -> {
-                    val dueAt = dueAtMillis
-                        ?: extraction.dueDate?.let { createDueAt(it, extraction.dueTime) }
-                        ?: throw IllegalArgumentException("Choose a due date before creating this task")
-                    val confirmed = requestedConfirmation
-                        ?: if (dueAtMillis != null) {
-                            true
-                        } else {
-                            !extraction.needsConfirmation && extraction.dueTime != null
-                        }
-                    val type = extraction.type ?: "OTHER"
-                    val title = extraction.title?.takeIf { it.isNotBlank() }
-                        ?: listOfNotNull(extraction.course, type.lowercase()).joinToString(" ")
-                            .ifBlank { "Deadline" }
-                    val task = Task(
-                        id = 0,
-                        groupKey = message.groupKey,
-                        type = type,
-                        course = extraction.course,
-                        title = title,
-                        dueAt = dueAt,
-                        status = "ACTIVE",
-                        confirmed = confirmed,
-                        updatedAt = now
-                    )
-                    val createdTask = task.copy(id = repository.insertTask(task))
-                    repository.insertTaskEvent(
-                        TaskEvent(
-                            taskId = createdTask.id,
-                            messageId = messageId,
-                            action = "CREATE",
-                            newDueAt = dueAt,
-                            createdAt = now
+                    val tasksToCreate = extraction.tasks
+                        .filter { it.action == "CREATE" }
+                        .ifEmpty { listOf(extraction) }
+                    tasksToCreate.forEachIndexed { index, item ->
+                        val selectedDueAt = dueAtMillisList?.getOrNull(index)
+                        val singleTaskDueAt = dueAtMillis.takeIf { tasksToCreate.size == 1 }
+                        val dueAt = selectedDueAt
+                            ?: singleTaskDueAt
+                            ?: item.dueDate?.let { createDueAt(it, item.dueTime) }
+                            ?: throw IllegalArgumentException(
+                                "Choose a due date before creating this task"
+                            )
+                        val confirmed = requestedConfirmation
+                            ?: if (selectedDueAt != null ||
+                                (tasksToCreate.size == 1 && dueAtMillis != null)
+                            ) {
+                                true
+                            } else {
+                                !item.needsConfirmation && item.dueTime != null
+                            }
+                        val type = item.type ?: "OTHER"
+                        val title = item.title?.takeIf { it.isNotBlank() }
+                            ?: listOfNotNull(item.course, type.lowercase())
+                                .joinToString(" ").ifBlank { "Deadline" }
+                        val task = Task(
+                            id = 0,
+                            groupKey = message.groupKey,
+                            type = type,
+                            course = item.course,
+                            title = title,
+                            dueAt = dueAt,
+                            status = "ACTIVE",
+                            confirmed = confirmed,
+                            updatedAt = now
                         )
-                    )
-                    changedTask = "created" to createdTask
+                        val createdTask = task.copy(id = repository.insertTask(task))
+                        repository.insertTaskEvent(
+                            TaskEvent(
+                                taskId = createdTask.id,
+                                messageId = messageId,
+                                action = "CREATE",
+                                newDueAt = dueAt,
+                                createdAt = now
+                            )
+                        )
+                        changedTasks.add("created" to createdTask)
+                    }
                 }
 
                 "UPDATE" -> {
@@ -451,7 +503,7 @@ object Channels {
                             createdAt = now
                         )
                     )
-                    changedTask = "updated" to updatedTask
+                    changedTasks.add("updated" to updatedTask)
                 }
 
                 else -> throw IllegalArgumentException("Unsupported review decision")
@@ -462,7 +514,7 @@ object Channels {
             db.endTransaction()
         }
 
-        changedTask?.let { (action, task) ->
+        changedTasks.forEach { (action, task) ->
             AlarmScheduler.reschedule(context, task)
             Notifier.showQuietTaskChange(context, action, task)
         }
